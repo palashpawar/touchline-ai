@@ -30,6 +30,31 @@ aws ssm get-parameter --name /touchline/api_token --with-decryption --query Para
 * One EC2 instance (Amazon Linux 2023, IMDSv2 required, encrypted disk) that runs the Docker Compose stack. Its worker
   processes the video and reads/writes S3 using the instance role (no stored keys).
 
+## The same stack with Terraform
+
+`deploy/terraform/` creates the same resources under the name `touchline-tf`, so it can sit beside a `deploy.sh` stack.
+Needs Terraform 1.11 or later. The API token goes straight to Parameter Store and is never written to Terraform's state.
+
+Status: passes `terraform test` and a full create, change and destroy against a simulated AWS (moto). It has not been run on a
+real AWS account yet; `deploy.sh` has.
+
+```bash
+scripts/fetch_model.sh
+tar --exclude=node_modules --exclude=frontend/dist --exclude=frontend/dist-demo --exclude=frontend/demo-public \
+    --exclude=.venv --exclude='*.log' -czf deploy/terraform/bundle.tgz \
+    Dockerfile docker-compose.yml .dockerignore backend frontend models scripts
+cd deploy/terraform
+export TF_VAR_allowed_cidr=$(curl -s https://checkip.amazonaws.com)/32
+terraform init && terraform test
+terraform apply
+terraform output -raw state_env > ../aws/.state-touchline-tf.env
+../aws/verify.sh touchline-tf
+terraform destroy
+```
+
+* **Your IP changed?** Export `TF_VAR_allowed_cidr` again and run `terraform apply`. Only the firewall rule changes.
+* **New code?** Rebuild the bundle and run `terraform apply`. It replaces the instance.
+
 ## Account notes
 
 * **Region-locked organization accounts:** if EC2 is denied outside one region, set `AWS_REGION` to that region.
